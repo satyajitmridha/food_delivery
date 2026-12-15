@@ -3,10 +3,13 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api.dart';
+import 'config.dart';
 import 'ui.dart';
 
 class CartLine {
@@ -45,6 +48,7 @@ class AppState extends ChangeNotifier {
   SharedPreferences? _prefs;
 
   bool get loggedIn => user != null;
+  bool get needsPhone => user?['phone_missing'] == true;
   int get cartCount => cart.values.fold(0, (a, l) => a + l.qty);
   double get cartSubtotal => cart.values.fold(0.0, (a, l) => a + l.price * l.qty);
 
@@ -102,12 +106,51 @@ class AppState extends ChangeNotifier {
     await _startSession(r);
   }
 
+  // -------------------------------------------------------------- Google ----
+  final GoogleSignIn _google = GoogleSignIn(scopes: const ['email'], serverClientId: AppConfig.googleWebClientId);
+
+  /// Shows Google's account picker. Returns the ID token, or null if the person closed the picker.
+  Future<String?> googleIdToken() async {
+    try {
+      await _google.signOut(); // always show the account picker instead of silently reusing one
+      final account = await _google.signIn();
+      if (account == null) return null;
+      final token = (await account.authentication).idToken;
+      if (token == null || token.isEmpty) {
+        throw ApiException('Google did not return a sign-in token. Check the Google client id setup.');
+      }
+      return token;
+    } on PlatformException catch (e) {
+      throw ApiException('Google sign-in failed (${e.code}). Check the Google setup and try again.');
+    }
+  }
+
+  /// [linkPassword] is only needed when the Google email already belongs to a password account.
+  Future<void> loginWithGoogleToken(String idToken, {String? linkPassword}) async {
+    final r = await Api.post('auth/google', {
+      'id_token': idToken,
+      'device': _device,
+      if (linkPassword != null) 'link_password': linkPassword,
+    });
+    await _startSession(r);
+  }
+
+  Future<void> savePhone(String phone) async {
+    final r = await Api.post('me/phone', {'phone': phone});
+    user = Map<String, dynamic>.from(r['user'] as Map);
+    await _prefs?.setString('user', jsonEncode(user));
+    notifyListeners();
+  }
+
   Future<void> logout() async {
     try {
       await Api.post('auth/logout');
     } on ApiException {
       // Logging out locally is enough.
     }
+    try {
+      await _google.signOut();
+    } catch (_) {}
     Api.token = null;
     user = null;
     await _prefs?.remove('token');

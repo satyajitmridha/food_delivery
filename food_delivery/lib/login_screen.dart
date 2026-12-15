@@ -53,6 +53,57 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+  Future<void> _google() async {
+    final s = context.read<AppState>();
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final idToken = await s.googleIdToken();
+      if (idToken == null) return; // closed the picker
+      String? linkPassword;
+      while (true) {
+        try {
+          await s.loginWithGoogleToken(idToken, linkPassword: linkPassword);
+          break;
+        } on ApiException catch (e) {
+          if (e.code != 'link_password') rethrow;
+          if (!mounted) return;
+          linkPassword = await _askLinkPassword(e.message);
+          if (linkPassword == null) return;
+        }
+      }
+      if (!mounted) return;
+      if (s.needsPhone) await askForPhone(context);
+      if (mounted) Navigator.of(context).pop(true);
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<String?> _askLinkPassword(String message) {
+    final c = TextEditingController();
+    return showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (d) => AlertDialog(
+        title: const Text('Link your Google account'),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(message),
+          const SizedBox(height: 12),
+          TextField(controller: c, obscureText: true, autofocus: true, decoration: const InputDecoration(labelText: 'Your account password')),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(d, c.text), child: const Text('Link')),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -122,6 +173,23 @@ class _LoginScreenState extends State<LoginScreen> {
                     : Text(_register ? 'Create account' : 'Log in'),
               ),
             ),
+            if (AppConfig.googleEnabled) ...[
+              const SizedBox(height: 18),
+              Row(children: const [
+                Expanded(child: Divider()),
+                Padding(padding: EdgeInsets.symmetric(horizontal: 12), child: Text('or', style: TextStyle(color: kMuted))),
+                Expanded(child: Divider()),
+              ]),
+              const SizedBox(height: 18),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: _busy ? null : _google,
+                  icon: const Icon(Icons.account_circle_outlined),
+                  label: const Text('Continue with Google'),
+                ),
+              ),
+            ],
           ]),
         ),
       ),
@@ -147,4 +215,57 @@ class LoginPrompt extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Asks for a mobile number (Google accounts have none, and riders need it). Returns true once saved.
+Future<bool> askForPhone(BuildContext context) async {
+  final c = TextEditingController();
+  final s = context.read<AppState>();
+  final saved = await showDialog<bool>(
+    context: context,
+    builder: (d) {
+      String? error;
+      bool busy = false;
+      return StatefulBuilder(builder: (d, setD) {
+        return AlertDialog(
+          title: const Text('Add your mobile number'),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('The delivery rider uses it to reach you.'),
+            const SizedBox(height: 12),
+            TextField(
+              controller: c,
+              keyboardType: TextInputType.phone,
+              autofocus: true,
+              decoration: InputDecoration(labelText: 'Mobile number', errorText: error),
+            ),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Later')),
+            FilledButton(
+              onPressed: busy
+                  ? null
+                  : () async {
+                      setD(() {
+                        busy = true;
+                        error = null;
+                      });
+                      try {
+                        await s.savePhone(c.text.trim());
+                        if (d.mounted) Navigator.pop(d, true);
+                      } on ApiException catch (e) {
+                        setD(() {
+                          busy = false;
+                          error = e.message;
+                        });
+                      }
+                    },
+              child: const Text('Save'),
+            ),
+          ],
+        );
+      });
+    },
+  );
+  c.dispose();
+  return saved == true;
 }

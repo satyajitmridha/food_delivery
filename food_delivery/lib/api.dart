@@ -9,7 +9,10 @@ import 'config.dart';
 class ApiException implements Exception {
   final String message;
   final bool unauthorized;
-  ApiException(this.message, {this.unauthorized = false});
+
+  /// Machine-readable reason from the server, e.g. 'link_password' or 'phone_required'.
+  final String? code;
+  ApiException(this.message, {this.unauthorized = false, this.code});
 
   @override
   String toString() => message;
@@ -77,10 +80,10 @@ class Api {
         token = null;
         onUnauthorized?.call();
       }
-      throw ApiException((data['error'] as String?) ?? 'Please log in again.', unauthorized: hadToken);
+      throw ApiException((data['error'] as String?) ?? 'Please log in again.', unauthorized: hadToken, code: data['code']?.toString());
     }
     if (data['success'] == false || res.statusCode >= 400) {
-      throw ApiException((data['error'] as String?) ?? 'Something went wrong (${res.statusCode}).');
+      throw ApiException((data['error'] as String?) ?? 'Something went wrong (${res.statusCode}).', code: data['code']?.toString());
     }
     return data;
   }

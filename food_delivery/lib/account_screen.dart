@@ -29,9 +29,17 @@ class AccountScreen extends StatelessWidget {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('${u['name']}', style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800)),
             const SizedBox(height: 4),
-            Text('${u['phone']} \u00B7 ${u['email']}', style: const TextStyle(color: Color(0xFFB9BCC6), fontSize: 13)),
+            Text('${(u['phone'] ?? '').toString().isEmpty ? 'No mobile number' : u['phone']} \u00B7 ${u['email']}', style: const TextStyle(color: Color(0xFFB9BCC6), fontSize: 13)),
           ]),
         ),
+        if (s.needsPhone)
+          ListTile(
+            leading: const Icon(Icons.phone_outlined, color: kRed),
+            title: const Text('Add your mobile number'),
+            subtitle: const Text('Needed so the rider can reach you.'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => askForPhone(context),
+          ),
         ListTile(
           leading: const Icon(Icons.location_on_outlined),
           title: const Text('My addresses'),

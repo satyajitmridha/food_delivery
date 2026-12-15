@@ -79,6 +79,7 @@ class _CartScreenState extends State<CartScreen> {
       if (mounted) setState(() {});
       return;
     }
+    if (s.needsPhone && !await askForPhone(context)) return;
     final loc = s.location;
     if (loc == null || loc.addressId == null) {
       snack(context, 'Choose a saved address to deliver to.');
